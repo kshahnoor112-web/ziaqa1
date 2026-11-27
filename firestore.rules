@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && getUserRole() == 'admin';
+    }
+
+    function isRider() {
+      return isAuthenticated() && getUserRole() == 'rider';
+    }
+
+    // Users collection: users can read/create their own profile; admins can read/write all
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow update, delete: if isAdmin();
+    }
+
+    // Menu items: publicly readable for storefront, writable by admins
+    match /menu_items/{itemId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Orders: publicly creatable & readable for storefront checkout/tracking; admins have full access; riders can update assigned orders
+    match /orders/{orderId} {
+      allow read, create: if true;
+      allow delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isRider() &&
+        resource.data.assignedRider != null &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusHistory', 'updatedAt'])
+      );
+    }
+
+    // Riders, Expenses, Rider Expenses: Admin only
+    match /riders/{riderId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /customers/{customerId} {
+      allow read, create, update: if true;
+      allow delete: if isAdmin();
+    }
+
+    match /expenses/{expenseId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /rider_expenses/{expenseId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /counters/{counterId} {
+      allow read, write: if true;
+    }
+  }
+}
+
